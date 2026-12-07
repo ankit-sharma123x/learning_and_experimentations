@@ -89,3 +89,11 @@ workflows:
       - [{model: 93822}, {model: 82752}]
       - [{model: 94560}]            # LIG FM PvA
       - [{job: 1578}]               # lig_fm_pva_check
+
+  # ---------------- Full lineage (MEC + PvA together) ----------------
+  lig_sc_lineage:
+    title: LIG SC Lineage
+    stages:
+      - [{model: 83602}]                  # SC_CD_Actual_Cost_Computation_AVG_Logic
+      - [{model: 93775}, {model: 94556}]  # LIG SC MEC, LIG SC PvA
+      - [{job: 1540}, {job: 1555}]        # lig_sc_gl_automation, lig_sc_pva_check
