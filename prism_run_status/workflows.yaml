@@ -1,0 +1,91 @@
+# Prism workflows for /show_me_prism_run_status <workflow> [YYYY-MM-DD]
+#
+# Each workflow is a list of stages that run in order. A stage lists one or
+# more Prism models and/or Custom Jobs V2 that run side by side in that stage.
+#   - model: <Prism model id>      (front-p.prism.meeshogcp.in/app/models/<id>)
+#   - job:   <Custom Job V2 id>    (front-p.prism.meeshogcp.in/app/jobs-v2/<id>)
+#
+# Prism doesn't store model -> model lineage, and job-level lineage isn't in
+# any queryable table, so the chain is kept here. Source: FinCore - Table
+# Registry & RBAC sheet (MEC and PvA lineage tabs).
+
+workflows:
+
+  # ---------------- MEC (month-end close) ----------------
+  lig_sc:
+    title: LIG SC MEC
+    stages:
+      - [{model: 83602}]            # SC_CD_Actual_Cost_Computation_AVG_Logic
+      - [{model: 93775}]            # LIG SC MEC
+      - [{job: 1540}]               # lig_sc_gl_automation
+
+  lig_3p:
+    title: LIG 3P MEC
+    stages:
+      - [{model: 95204}]            # 3P_actual_cost_month_v2
+      - [{model: 93819}]            # LIG 3P MEC
+      - [{job: 1557}]               # lig_3p_gl_automation
+
+  lig_lm:
+    title: LIG LM MEC
+    stages:
+      - [{model: 83803}, {model: 73752}, {model: 87802}]   # LM Actuals, Valmo Pilot, Valmo Captain
+      - [{model: 94706}]            # LIG LM MEC
+      - [{job: 1558}]               # lig_lm_gl_automation
+
+  lig_pc:
+    title: LIG PC MEC
+    stages:
+      - [{model: 93406}]            # FMPC_Actual_Cost_Avg_logic
+      - [{model: 94558}]            # LIG PC MEC
+      - [{job: 1574}]               # lig_pc_gl_automation
+
+  lig_fm:
+    title: LIG FM MEC
+    stages:
+      - [{model: 82752}, {model: 93822}]   # FM_Actual_Cost_Computation_AVG_Logic, FMCP_Actuals
+      - [{model: 94952}]            # LIG FM MEC
+      - [{job: 1575}]               # lig_fm_gl_automation
+
+  lig_mm:
+    title: LIG MM MEC
+    stages:
+      - [{model: 93605}]            # MM_Model
+      - [{model: 95058}]            # LIG MM MEC
+      - [{job: 1639}]               # lig_mm_gl_automation
+
+  # ---------------- PvA ----------------
+  lig_sc_pva:
+    title: LIG SC PvA
+    stages:
+      - [{model: 83602}]
+      - [{model: 94556}]            # LIG SC PvA
+      - [{job: 1555}]               # lig_sc_pva_check
+
+  lig_3p_pva:
+    title: LIG 3P PvA
+    stages:
+      - [{model: 93774}]            # 3P PvA working
+      - [{model: 94707}]            # LIG 3P PvA
+      - [{job: 1556}]               # lig_3p_pva_check
+
+  lig_lm_pva:
+    title: LIG LM PvA
+    stages:
+      - [{model: 87802}, {model: 83803}, {model: 73752}]
+      - [{model: 94902}]            # LIG LM PvA
+      - [{job: 1576}]               # lig_lm_pva_check
+
+  lig_pc_pva:
+    title: LIG PC PvA
+    stages:
+      - [{model: 93406}]
+      - [{model: 94710}]            # LIG PC PvA
+      - [{job: 1577}]               # lig_pc_pva_check
+
+  lig_fm_pva:
+    title: LIG FM PvA
+    stages:
+      - [{model: 93822}, {model: 82752}]
+      - [{model: 94560}]            # LIG FM PvA
+      - [{job: 1578}]               # lig_fm_pva_check
