@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism Run Status</title>
+<meta name="claude:search" content="A run console for Prism data pipelines: pick a workflow of Prism models and custom jobs from a sidebar filtered by pod, choose a day, and see each item's status, start and end times and a step-by-step timeline. People can create and edit workflows with a name, pod tag and ordered stages. Looks like an operations console with a dark sidebar, status chips and a Gantt-style timeline.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an operations console colleagues check every MEC morning
+   IDEA a pipeline run sheet, like a job scheduler's console: list of jobs left, the run laid out on a clock right
+   PICTURE the step timeline of the chain on one clock, fed by the lineage cards above it
+   COLOUR ink sidebar #06222e, ice/white ground, hot pink #ff2e7e for selection and actions; status green/red/blue/amber
+   TYPE Space Grotesk for titles and figures + Inter for text
+   LAYOUT laptop: 280px rail | header, stat strip, lineage row, timeline; phone: rail becomes a drawer, cards scroll sideways */
+:root{color-scheme:light dark;--bg:light-dark(#f4fafc,#071a22);--panel:light-dark(#ffffff,#0c2631);--ink:light-dark(#06222e,#e3f2f7);--mute:light-dark(#587380,#8fb0bd);--line:light-dark(#d5e7ee,#1d3d4a);--rail:#06222e;--rail2:#0d3342;--railink:#cfe6ee;--pink:#ff2e7e;--ok:light-dark(#11865a,#3ccf8e);--okbg:light-dark(#e2f6ed,#0f3a2a);--bad:light-dark(#d1293d,#ff6b7a);--badbg:light-dark(#fde6e9,#46161d);--run:light-dark(#2563eb,#6f9dff);--runbg:light-dark(#e3ecff,#16285a);--warn:light-dark(#b45f00,#ffb547);--warnbg:light-dark(#fff1dc,#3d2a0c);--idle:light-dark(#7d919a,#7c95a0);--idlebg:light-dark(#edf3f5,#142f3a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+.app{display:grid;grid-template-columns:280px minmax(0,1fr);height:100%}
+.rail{background:var(--rail);color:var(--railink);display:flex;flex-direction:column;height:100%;overflow:hidden}
+.brand{display:flex;align-items:center;gap:10px;padding:18px 18px 12px;font:700 18px/1 "Space Grotesk",sans-serif;color:#fff}
+.brand i{width:26px;height:26px;border-radius:7px;background:conic-gradient(from 200deg,var(--pink),#7c5cff,#2fd6c3,var(--pink));display:block}
+.newbtn{margin:4px 16px 12px;height:42px;border:0;border-radius:10px;background:var(--pink);color:#fff;font-weight:600}
+.newbtn:hover{filter:brightness(1.08)}
+.search{margin:0 16px 10px;position:relative}
+.search input{width:100%;height:40px;border-radius:9px;border:1px solid #1f4a5b;background:var(--rail2);padding:0 12px;color:#fff;font-size:16px}
+.search input::placeholder{color:#7fa4b2}
+.pods{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 12px}
+.pod{border:1px solid #23505f;background:transparent;color:var(--railink);border-radius:99px;padding:4px 10px;font-size:13px;min-height:30px}
+.pod b{font-weight:600;color:#7fa4b2;margin-left:4px}
+.pod[aria-pressed=true]{background:#fff;color:var(--rail);border-color:#fff}
+.pod[aria-pressed=true] b{color:var(--rail)}
+.list{flex:1;overflow-y:auto;padding:0 8px 16px}
+.grp{font-size:12px;color:#7fa4b2;padding:12px 10px 6px;display:flex;justify-content:space-between}
+.wf{display:block;width:100%;text-align:left;border:0;background:transparent;border-radius:9px;padding:9px 10px;color:var(--railink);margin-bottom:2px}
+.wf:hover{background:var(--rail2)}
+.wf[aria-current=true]{background:#123e4f;box-shadow:inset 3px 0 0 var(--pink);color:#fff}
+.wf .n{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px}
+.wf .n span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf .c{font-size:12px;color:#7fa4b2;margin-top:2px;padding-left:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:#3c6170}
+.dot.success{background:#3ccf8e}.dot.failed{background:#ff6b7a}.dot.running{background:#6f9dff}.dot.upcoming,.dot.not_in_data_yet{background:#ffb547}
+.railfoot{padding:10px 16px 14px;font-size:12px;color:#6f95a3;border-top:1px solid #12384a}
+main{overflow-y:auto;height:100%}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:20px clamp(16px,3vw,32px) 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.menu{display:none;border:1px solid var(--line);background:transparent;border-radius:9px;height:40px;width:44px}
+.ttl{flex:1 1 280px}
+h1{font:700 clamp(24px,3vw,32px)/1.08 "Space Grotesk",sans-serif;letter-spacing:-.02em;margin:0;text-wrap:balance}
+.sub{color:var(--mute);font-size:14px;margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+.tag{display:inline-flex;align-items:center;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600;white-space:nowrap}
+.tag.podt{background:color-mix(in srgb,var(--pink) 14%,transparent);color:var(--pink)}
+.tag.model{background:#6a4bd6;color:#fff}.tag.job{background:#0f8a8a;color:#fff}.tag.warn{background:var(--warnbg);color:var(--warn)}
+.ctrls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{height:40px;border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:0 14px;font-weight:600;font-size:14px;white-space:nowrap}
+.btn:hover{border-color:var(--mute)}
+.btn.pri{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.btn.sq{width:40px;padding:0}
+.btn.danger{color:var(--bad)}
+input[type=date]{height:40px;border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:0 10px;font-size:16px}
+.chips{display:flex;gap:6px}
+.chip{border:1px solid var(--line);background:transparent;border-radius:99px;padding:0 12px;height:32px;font-size:13px;color:var(--mute)}
+.chip:hover{color:var(--ink)}
+.wrap{padding:18px clamp(16px,3vw,32px) 48px;display:grid;gap:18px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:10px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat small{display:block;color:var(--mute);font-size:13px}
+.stat b{font:600 22px/1.2 "Space Grotesk",sans-serif;white-space:nowrap}
+.pill{display:inline-block;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.p-success{background:var(--okbg);color:var(--ok)}.p-failed{background:var(--badbg);color:var(--bad)}.p-running,.p-retrying{background:var(--runbg);color:var(--run)}.p-upcoming,.p-not_in_data_yet{background:var(--warnbg);color:var(--warn)}.p-not_scheduled,.p-no_run,.p-loading{background:var(--idlebg);color:var(--idle)}
+.big .pill{font-size:15px;padding:4px 12px}
+h2{font:600 15px/1.3 "Space Grotesk",sans-serif;margin:0 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+h2 span{font:400 13px Inter,sans-serif;color:var(--mute)}
+.lineage{display:flex;gap:4px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
+.stage{flex:1 0 250px;display:flex;flex-direction:column;gap:8px;scroll-snap-align:start}
+.stage>small{color:var(--mute);font-size:12px}
+.arrow{align-self:center;color:var(--mute);font-size:22px;flex:none;padding:14px 2px 0}
+.card{display:block;text-decoration:none;color:inherit;background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--idle);border-radius:12px;padding:12px 14px;transition:transform .12s}
+.card:hover{transform:translateY(-2px)}
+.card.s-success{border-top-color:var(--ok)}.card.s-failed{border-top-color:var(--bad)}.card.s-running,.card.s-retrying{border-top-color:var(--run)}.card.s-upcoming,.card.s-not_in_data_yet{border-top-color:var(--warn)}
+.ch{display:flex;gap:6px;align-items:center}.ch .pill{margin-left:auto}
+.cn{font-weight:650;margin:8px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0;font-size:13px}
+dt{color:var(--mute)}dd{margin:0;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.gantt{position:relative;overflow-x:auto}
+.gin{min-width:640px;position:relative}
+.row{display:grid;grid-template-columns:minmax(150px,26%) minmax(0,1fr) 150px;align-items:center;min-height:30px;border-top:1px solid var(--line)}
+.row.head{border-top:0;min-height:24px}
+.row.it{min-height:38px}.row.it .lb{font-weight:600}
+.row.st{border-top-style:dotted;min-height:26px}.row.st .lb{padding-left:16px;color:var(--mute);font-size:13px}
+.lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:10px;display:flex;gap:6px;align-items:center}
+.lb span{overflow:hidden;text-overflow:ellipsis}
+.lb .tag{flex:none}
+.tr{position:relative;height:100%;min-height:inherit}
+.wh{font-size:12px;color:var(--mute);padding-left:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.row.it .wh{color:var(--ink);font-weight:600}
+.ticks{position:absolute;top:0;bottom:0;pointer-events:none}
+.tk{position:absolute;top:0;bottom:0;border-left:1px dashed var(--line)}
+.tk span{position:absolute;top:3px;left:4px;font-size:12px;color:var(--mute);white-space:nowrap}
+.bar{position:absolute;top:8px;bottom:8px;border-radius:6px;min-width:3px;overflow:hidden;display:flex;align-items:center}
+.row.st .bar{top:9px;bottom:9px;border-radius:4px}
+.bar em{font-style:normal;font-size:11px;font-weight:700;color:#fff;padding-left:6px;white-space:nowrap}
+.b-success{background:var(--ok)}.b-failed{background:var(--bad)}.b-running,.b-retrying{background:var(--run);background-image:linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent);background-size:200% 100%;animation:sh 1.6s linear infinite}
+@keyframes sh{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.b-running,.b-retrying{animation:none}.card{transition:none}}
+.wait{background:repeating-linear-gradient(45deg,var(--idlebg) 0 4px,var(--line) 4px 8px);border:1px dashed var(--idle)}
+.sch{position:absolute;top:3px;bottom:3px;border-left:2px dotted var(--warn)}
+.now{position:absolute;top:0;bottom:0;border-left:2px solid var(--pink)}
+.now span{position:absolute;top:3px;left:4px;font-size:11px;font-weight:700;color:var(--pink)}
+.empty{position:absolute;left:8px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--mute);font-style:italic;white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--mute);margin-top:10px}
+.legend i{display:inline-block;width:14px;height:9px;border-radius:3px;margin-right:5px;vertical-align:middle}
+.err{border-left:4px solid var(--bad)}
+.err pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;font-size:13px;color:var(--mute)}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;color:var(--mute)}
+.note b{color:var(--ink)}
+.note.warnn{border-color:var(--warn)}
+.skel{height:120px;border-radius:12px;background:linear-gradient(90deg,var(--idlebg),var(--panel),var(--idlebg));background-size:200% 100%;animation:sh 1.4s linear infinite}
+a{color:inherit}
+.ovl{position:fixed;inset:0;background:rgba(3,17,23,.55);display:none;align-items:flex-start;justify-content:center;padding:4vh 16px;overflow-y:auto;z-index:20}
+.ovl.on{display:flex}
+.dlg{background:var(--panel);border-radius:14px;width:min(640px,100%);padding:20px;border:1px solid var(--line)}
+.dlg h3{font:700 22px/1.1 "Space Grotesk",sans-serif;margin:0 0 14px}
+.fld{display:grid;gap:4px;margin-bottom:12px}
+.fld label{font-size:13px;font-weight:600}
+.fld input,.fld textarea,.stg select,.stg input{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:9px 10px;font-size:16px;width:100%}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px}
+.stg{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+.stg .sh{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;margin-bottom:6px}
+.itm{display:grid;grid-template-columns:130px minmax(0,1fr) 40px;gap:6px;margin-bottom:6px}
+.x{border:1px solid var(--line);background:transparent;border-radius:8px;height:40px}
+.lnk{border:0;background:transparent;color:var(--pink);font-weight:600;padding:6px 0;font-size:14px}
+.dlgf{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px;align-items:center}
+.dlgf .msg{margin-right:auto;color:var(--bad);font-size:13px}
+.ro{font-size:13px;color:var(--mute)}
+@media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}.rail{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);z-index:15;transform:translateX(-100%);transition:transform .2s}.rail.open{transform:none;box-shadow:0 0 0 100vmax rgba(3,17,23,.5)}.menu{display:inline-block}.row{grid-template-columns:130px minmax(0,1fr) 110px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail" id="rail">
+    <div class="brand"><i></i>Prism Run Status</div>
+    <button class="newbtn" id="newWf" type="button">+ New workflow</button>
+    <div class="search"><input id="q" type="search" placeholder="Search workflows, ids, pods" autocomplete="off" aria-label="Search workflows"></div>
+    <div class="pods" id="pods"></div>
+    <nav class="list" id="list" aria-label="Workflows"></nav>
+    <div class="railfoot">Data: Trino silver copy of the Prism metastore, read with your own Superset access.</div>
+  </aside>
+  <main id="main">
+    <div class="top">
+      <button class="menu" id="menu" type="button" aria-label="Workflows">☰</button>
+      <div class="ttl"><h1 id="title">Prism Run Status</h1><div class="sub" id="sub">Loading workflows…</div></div>
+      <div class="ctrls" id="ctrls" hidden>
+        <button class="btn sq" id="prev" type="button" aria-label="Previous day">‹</button>
+        <input type="date" id="day" aria-label="Run date (IST)">
+        <button class="btn sq" id="next" type="button" aria-label="Next day">›</button>
+        <div class="chips"><button class="chip" data-d="today" type="button">Today</button><button class="chip" data-d="yday" type="button">Yesterday</button><button class="chip" data-d="first" type="button">1st</button></div>
+        <button class="btn" id="refresh" type="button">Refresh</button>
+        <button class="btn" id="edit" type="button">Edit</button>
+      </div>
+    </div>
+    <div class="wrap" id="body"><div class="skel"></div></div>
+  </main>
+</div>
+<div class="ovl" id="ovl" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <form class="dlg" id="form" autocomplete="off">
+    <h3 id="dlgT">New workflow</h3>
+    <div class="two">
+      <div class="fld"><label for="fName">Workflow name</label><input id="fName" required maxlength="80" placeholder="LIG SC MEC"></div>
+      <div class="fld"><label for="fPod">Pod</label><input id="fPod" list="podList" required maxlength="40" placeholder="FinCore"><datalist id="podList"></datalist></div>
+    </div>
+    <div class="fld"><label for="fDesc">Description (optional)</label><input id="fDesc" maxlength="200" placeholder="Month-end close chain for SC"></div>
+    <div class="fld"><label>Stages, in run order (items in one stage run side by side)</label><div id="stages"></div><button class="lnk" id="addStage" type="button">+ Add stage</button></div>
+    <div class="dlgf"><span class="msg" id="fMsg"></span><button class="btn danger" id="del" type="button" hidden>Delete</button><button class="btn" id="cancel" type="button">Cancel</button><button class="btn pri" id="save" type="submit">Save workflow</button></div>
+  </form>
+</div>
+<script>
+{
+const SERVER="Superset MCP",TOOL="execute_sql",DBID=2,PRISM="https://front-p.prism.meeshogcp.in/app",IST=19800000,DAY=86400000;
+const LABEL={success:"Success",failed:"Failed",running:"Running",retrying:"Retrying",upcoming:"Upcoming",not_scheduled:"Not scheduled",no_run:"No run found",not_in_data_yet:"Not in data yet",loading:"Loading"};
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const S={wfs:[],sel:null,day:null,pod:"All",q:"",runs:{},status:{},db:null,mcp:null,canWrite:true,me:null,editing:null,loadSeq:0,sigs:{}};
+let meta={};try{meta=JSON.parse(localStorage.getItem("prs-meta")||"{}")}catch(e){meta={}}
+const saveMeta=()=>{try{localStorage.setItem("prs-meta",JSON.stringify(meta))}catch(e){}};
+
+/* ---------- time (all IST) ---------- */
+const istStr=ms=>new Date(ms+IST).toISOString().slice(0,10);
+const today=()=>istStr(Date.now());
+const addDays=(d,n)=>istStr(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10))-IST+n*DAY+DAY/2);
+const dayLo=d=>Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10))-IST;
+const hm=(ms,sec)=>{if(ms==null)return"–";const t=new Date(ms+IST);const p=n=>String(n).padStart(2,"0");return p(t.getUTCHours())+":"+p(t.getUTCMinutes())+(sec?":"+p(t.getUTCSeconds()):"")};
+const dur=(a,b)=>{if(a==null||b==null)return"–";const s=Math.floor((b-a)/1000);if(s<60)return s+"s";const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${String(m).padStart(2,"0")}m`:`${m}m ${String(s%60).padStart(2,"0")}s`};
+const nice=d=>new Date(dayLo(d)+IST+DAY/2).toLocaleDateString("en-GB",{weekday:"short",day:"2-digit",month:"short",year:"numeric",timeZone:"UTC"});
+
+/* ---------- SQL (rules checked against the Prism UI) ---------- */
+function parts(d,a){const p=a?a+".":"",g={};for(const o of[-1,0,1]){const x=addDays(d,o),k=x.slice(0,4)+"|"+x.slice(5,7);(g[k]=g[k]||[]).push(`'${x.slice(8,10)}'`)}return"("+Object.entries(g).map(([k,ds])=>{const[y,m]=k.split("|");return`(${p}year = '${y}' AND ${p}month = '${m}' AND ${p}day IN (${ds.join(", ")}))`}).join(" OR ")+")"}
+const ids=(wf,k)=>[...new Set(wf.stages.flatMap(s=>s.items.filter(i=>i.kind===k).map(i=>String(i.id))))];
+const qs=a=>a.map(i=>`'${i}'`).join(", "),ns=a=>a.map(i=>String(parseInt(i,10))).join(", ");
+function runsSQL(wf,d){const lo=dayLo(d),hi=lo+DAY-1,M=ids(wf,"model"),J=ids(wf,"job"),b=[],X="delta.silver";
+if(M.length)b.push(`SELECT 'model' AS kind, mj.model_id AS parent_id, mj.model_instance_id AS instance_id, mj.step_id AS step_id, ms.step_name, ms.step_order, ms.destination_table, mj.job_id AS run_key, l.status, l.ts_ms, substr(coalesce(nullif(l.presto_error_txt, ''), nullif(l.status_text, ''), l.status_txt), 1, 400) AS msg, l.spark_ui_link AS link
+FROM (SELECT DISTINCT model_id, model_instance_id, step_id, job_id FROM ${X}.dpcon_metastore__model_jobs WHERE ${parts(d)} AND model_id IN (${qs(M)}) AND try_cast(split_part(model_instance_id, '_', 2) AS bigint) BETWEEN ${lo} AND ${hi}) mj
+JOIN ${X}.dpcon_metastore__model_job_status_log l ON l.model_job_id = mj.job_id AND ${parts(d,"l")}
+LEFT JOIN (SELECT step_id, step_name, step_order, destination_table, row_number() OVER (PARTITION BY step_id ORDER BY ts_ms DESC) AS rn FROM ${X}.dpcon_metastore__model_step WHERE year >= '2020' AND model_id IN (${qs(M)})) ms ON ms.step_id = mj.step_id AND ms.rn = 1`);
+if(J.length)b.push(`SELECT 'job', CAST(r.prism_custom_job_id AS varchar), r.prism_custom_job_instance_id, CAST(r.prism_custom_job_step_id AS varchar), js.step_name, CAST(js.step_order AS varchar), js.destination_table, CAST(r.id AS varchar), l.status, l.ts_ms, substr(l.status_text, 1, 400), CAST(NULL AS varchar)
+FROM (SELECT DISTINCT id, prism_custom_job_id, prism_custom_job_instance_id, prism_custom_job_step_id FROM ${X}.di_metastore__prism_custom_job_runs WHERE ${parts(d)} AND prism_custom_job_id IN (${ns(J)}) AND try_cast(split_part(prism_custom_job_instance_id, '_', 2) AS bigint) BETWEEN ${lo} AND ${hi}) r
+JOIN ${X}.di_metastore__prism_custom_job_status_log l ON l.prism_custom_job_run_id = r.id AND ${parts(d,"l")}
+LEFT JOIN (SELECT id, step_name, step_order, destination_table, row_number() OVER (PARTITION BY id ORDER BY ts_ms DESC) AS rn FROM ${X}.di_metastore__prism_custom_job_steps WHERE year >= '2020' AND prism_custom_job_id IN (${ns(J)})) js ON js.id = r.prism_custom_job_step_id AND js.rn = 1`);
+const nl=Array(7).fill("CAST(NULL AS varchar)").join(", "),u=new Date().toISOString().slice(0,10);
+for(const[k,t]of[["model","dpcon_metastore__model_job_status_log"],["job","di_metastore__prism_custom_job_status_log"]])b.push(`SELECT 'freshness', '${k}', ${nl}, max(ts_ms), CAST(NULL AS varchar), CAST(NULL AS varchar) FROM ${X}.${t} WHERE ${parts(u)}`);
+return b.join("\nUNION ALL\n")}
+function metaSQL(M,J,year){const b=[];
+if(M.length)b.push(`SELECT 'model' AS kind, model_id AS id, max_by(model_name, ts_ms) AS name, max_by(schedule, ts_ms) AS schedule, max_by(is_active, ts_ms) AS is_active FROM delta.silver.dpcon_metastore__models WHERE year = '${year}' AND model_id IN (${qs(M)}) GROUP BY model_id`);
+if(J.length)b.push(`SELECT 'job', CAST(id AS varchar), max_by(job_name, ts_ms), max_by(schedule_interval, ts_ms), CAST(max_by(is_active, ts_ms) AS varchar) FROM delta.silver.di_metastore__prism_custom_jobs WHERE year >= '2020' AND id IN (${ns(J)}) GROUP BY id`);
+return b.join("\nUNION ALL\n")}
+
+/* ---------- Superset through the viewer's connector ---------- */
+async function sql(text,cache){
+  const call=()=>S.mcp.callTool(SERVER,TOOL,{request:{database_id:DBID,limit:5000,sql:text}},{cache});
+  let res;try{res=await call()}catch(e){if(e&&e.retryable){await new Promise(r=>setTimeout(r,(e.retryAfterMs||1500)+Math.random()*800));res=await call()}else throw e}
+  let p=res.payload;if(typeof p==="string"){try{p=JSON.parse(p)}catch(e){throw{code:"sql",message:p}}}
+  const r=p&&p.result?p.result:p;
+  if(!r||r.error)throw{code:"sql",message:(r&&(r.error+(r.detail&&r.detail.message?" — "+r.detail.message:"")))||"Empty answer from Superset"};
+  return r.rows.map(row=>Object.fromEntries(r.columns.map((c,i)=>[c,row[i]])));
+}
+function errText(e){const c=e&&e.code,m=esc(e&&e.message||"");return({
+  server_not_connected:`Superset isn't connected for you. Add <b>Superset MCP</b> in claude.ai Settings → Connectors, then press Refresh.`,
+  needs_reauth:`Your Superset connection has lapsed. Reconnect <b>Superset MCP</b> in claude.ai Settings → Connectors.`,
+  selection_required:`You have more than one Superset connector. Choose one when claude.ai asks, then press Refresh.`,
+  approval_required:`This page needs your OK to run read-only queries with your Superset connector. Press Refresh and allow it.`,
+  not_in_manifest:`Superset queries are switched off for this page in your view.`,
+  blocked_by_policy:`Superset queries aren't available to this page for you.`,
+  server_unavailable:`Superset didn't answer in time. Press Refresh to try again.`,
+  held_export:m||`Connectors can't run on this copy of the page.`,
+  sql:`Trino returned an error: <code>${m}</code>`,
+  tool_error:`Superset reported an error: <code>${m}</code>`})[c]||`Couldn't load runs (${esc(c||"error")}). ${m}`}
+
+/* ---------- cron (IST) ---------- */
+function field(x,lo,hi){const v=new Set();for(let p of x.split(",")){let st=1;if(p.includes("/")){const z=p.split("/");p=z[0];st=+z[1]}let a,b;if(p==="*"||p==="?"){a=lo;b=hi}else if(p.includes("-")){[a,b]=p.split("-").map(Number)}else{a=+p;b=st>1?hi:a}if(isNaN(a)||isNaN(b)||!st)throw 0;for(let i=a;i<=b;i+=st)v.add(i)}return v}
+function cronOn(cron,d){if(!cron)return null;const f=String(cron).trim().split(/\s+/);if(f.length!==5)return null;try{
+  const mi=field(f[0],0,59),hr=field(f[1],0,23),dm=field(f[2],1,31),mo=field(f[3],1,12),dw=new Set([...field(f[4],0,7)].map(x=>x%7));
+  const t=new Date(dayLo(d)+IST+DAY/2),D=t.getUTCDate(),W=t.getUTCDay();if(!mo.has(t.getUTCMonth()+1))return[];
+  const da=f[2]==="*"||f[2]==="?",wa=f[4]==="*"||f[4]==="?";const ok=da&&wa?true:da?dw.has(W):wa?dm.has(D):dm.has(D)||dw.has(W);
+  if(!ok)return[];const o=[];for(const h of[...hr].sort((a,b)=>a-b))for(const m of[...mi].sort((a,b)=>a-b))o.push(h*60+m);return o}catch(e){return null}}
+function lastSched(wf,from){const last=wf.stages[wf.stages.length-1]?.items[0];if(!last)return null;const c=meta[last.kind+":"+last.id]?.schedule;if(!c)return null;for(let i=0;i<62;i++){const d=addDays(from,-i),t=cronOn(c,d);if(t&&t.length)return d}return null}
+
+/* ---------- turn events into runs ---------- */
+function summarise(wf,rows,d){
+  const fresh=[],ev={};
+  for(const r of rows){if(r.kind==="freshness"){if(r.ts_ms)fresh.push(+r.ts_ms);continue}const k=r.kind+"|"+r.parent_id+"|"+r.instance_id;(ev[k]=ev[k]||[]).push(r)}
+  const asOf=fresh.length?Math.min(...fresh):null,now=Date.now();
+  const build=(inst,rs)=>{const st={},seen=new Set();for(const r of rs){const key=r.run_key+r.status+r.ts_ms;if(seen.has(key))continue;seen.add(key);(st[r.step_id]=st[r.step_id]||[]).push(r)}
+    const steps=Object.entries(st).map(([id,e])=>{e.sort((a,b)=>a.ts_ms-b.ts_ms);const s0=e.filter(x=>x.status==="STARTED"),L=e[e.length-1].status;
+      const status=L==="SUCCESS"?"success":L==="FAILURE"?"failed":L==="INTERMEDIATE_FAILURE"?"retrying":"running";const ends=e.filter(x=>x.status==="SUCCESS"||x.status==="FAILURE");
+      const errs=e.filter(x=>/FAILURE/.test(x.status)&&x.msg);const link=[...e].reverse().find(x=>x.link&&/^https?:\/\//.test(x.link));
+      return{id,name:e[0].step_name||"step "+id,dest:e[0].destination_table,status,tries:Math.max(1,s0.length),start:+(s0[0]||e[0]).ts_ms,end:ends.length&&(status==="success"||status==="failed")?+ends[ends.length-1].ts_ms:null,error:errs.length?errs[errs.length-1].msg:null,link:link?link.link:null}})
+      .sort((a,b)=>a.start-b.start||a.name.localeCompare(b.name));
+    const ss=new Set(steps.map(s=>s.status)),status=ss.has("failed")?"failed":ss.has("running")||ss.has("retrying")?"running":"success";
+    const t0=+String(inst).split("_")[1]||Math.min(...steps.map(s=>s.start)),ends=steps.map(s=>s.end).filter(Boolean);
+    return{inst,status,start:t0,first:Math.min(...steps.map(s=>s.start)),end:ends.length&&status!=="running"?Math.max(...ends):null,steps}};
+  const stages=wf.stages.map(s=>s.items.map(it=>{const id=String(it.id),m=meta[it.kind+":"+id]||{};
+    const runs=Object.entries(ev).filter(([k])=>k.startsWith(it.kind+"|"+id+"|")).map(([k,rs])=>build(k.split("|")[2],rs)).sort((a,b)=>a.start-b.start);
+    const sch=cronOn(m.schedule,d);let status;
+    if(runs.length)status=runs[runs.length-1].status;else if(sch&&sch.length===0)status="not_scheduled";else{const f=sch&&sch.length?dayLo(d)+sch[0]*60000:null;status=f&&f>now?"upcoming":f&&asOf&&f>asOf?"not_in_data_yet":m.schedule===undefined?"no_run":"no_run"}
+    return{kind:it.kind,id,name:m.name||(it.kind==="model"?"Model ":"Job ")+id,schedule:m.schedule,sch,active:m.active,status,runs}}));
+  return{stages,asOf}}
+function overall(st){const a=st.flat().map(i=>i.status);if(a.includes("failed"))return"failed";if(a.includes("running")||a.includes("retrying"))return"running";if(a.every(x=>x==="not_scheduled"))return"not_scheduled";if(a.every(x=>x==="success"||x==="not_scheduled"))return"success";if(a.some(x=>x==="upcoming"||x==="not_in_data_yet"))return a.includes("success")?"running":"upcoming";return"no_run"}
+
+/* ---------- sidebar ---------- */
+const chain=wf=>wf.stages.map(s=>s.items.map(i=>i.id).join("+")).join(" → ");
+function renderRail(){
+  const pods={};for(const w of S.wfs)pods[w.pod]=(pods[w.pod]||0)+1;
+  $("#pods").innerHTML=[["All",S.wfs.length],...Object.entries(pods).sort()].map(([p,n])=>`<button class="pod" type="button" data-pod="${esc(p)}" aria-pressed="${S.pod===p}">${esc(p)}<b>${n}</b></button>`).join("");
+  $("#podList").innerHTML=Object.keys(pods).sort().map(p=>`<option value="${esc(p)}">`).join("");
+  const q=S.q.toLowerCase(),hit=w=>(S.pod==="All"||w.pod===S.pod)&&(!q||[w.name,w.pod,w.description,chain(w),...w.stages.flatMap(s=>s.items.map(i=>meta[i.kind+":"+i.id]?.name||""))].join(" ").toLowerCase().includes(q));
+  const g={};for(const w of S.wfs.filter(hit))(g[w.pod]=g[w.pod]||[]).push(w);
+  const keys=Object.keys(g).sort();
+  $("#list").innerHTML=keys.length?keys.map(p=>`<div class="grp"><span>${esc(p)}</span><span>${g[p].length}</span></div>`+g[p].sort((a,b)=>a.name.localeCompare(b.name)).map(w=>`<button class="wf" type="button" data-id="${esc(w.id)}" aria-current="${w.id===S.sel}"><div class="n"><i class="dot ${esc(S.status[w.id+"|"+S.day]||"")}"></i><span>${esc(w.name)}</span></div><div class="c">${esc(chain(w))}</div></button>`).join("")).join("")
+    :`<div class="grp">${S.wfs.length?"No workflow matches.":"No workflows yet. Create the first one."}</div>`;
+}
+
+/* ---------- main ---------- */
+function renderHead(){
+  const w=S.wfs.find(x=>x.id===S.sel);$("#ctrls").hidden=!w;
+  if(!w){$("#title").textContent="Prism Run Status";$("#sub").textContent=S.wfs.length?"Pick a workflow on the left.":"";return}
+  $("#title").textContent=w.name;$("#day").value=S.day;$("#edit").hidden=!S.canWrite;
+  const nM=ids(w,"model").length,nJ=ids(w,"job").length;
+  $("#sub").innerHTML=`<span class="tag podt">${esc(w.pod)}</span><span>${w.stages.length} stages, ${nM} model${nM===1?"":"s"}, ${nJ} custom job${nJ===1?"":"s"}</span><span>Runs started on <b>${esc(nice(S.day))}</b> (IST)</span>`+(w.description?`<span>${esc(w.description)}</span>`:"");
+}
+function renderBody(){
+  const w=S.wfs.find(x=>x.id===S.sel),B=$("#body");
+  if(!w){B.innerHTML=S.wfs.length?"":`<div class="note"><b>No workflows yet.</b> Create one with <b>+ New workflow</b>: give it a name and a pod, then add the Prism models and custom jobs in the order they run.</div>`;return}
+  const R=S.runs[w.id+"|"+S.day];
+  if(!R||R.loading){B.innerHTML=`<div class="stats">${"<div class='stat skel' style='height:70px'></div>".repeat(4)}</div><div class="skel"></div><div class="skel" style="height:260px"></div><p class="ro">Querying Trino through your Superset connector… this usually takes 5 to 30 seconds.</p>`;return}
+  if(R.error){B.innerHTML=`<div class="note warnn">${errText(R.error)}</div>`;return}
+  const{stages,asOf}=R.sum,all=stages.flat(),ov=overall(stages),runs=all.flatMap(i=>i.runs),t0=runs.length?Math.min(...runs.map(r=>r.start)):null,ends=runs.map(r=>r.end).filter(Boolean),t1=ends.length&&ov!=="running"?Math.max(...ends):null;
+  const lag=asOf&&dayLo(S.day)+DAY>asOf-DAY?`<div class="note">The silver copy is <b>as of ${hm(asOf)}</b> IST (it trails Prism by a few hours). Runs after that time aren't shown yet; the live state is in the Prism UI.</div>`:"";
+  const jump=ov==="not_scheduled"?(()=>{const d=lastSched(w,S.day);return d&&d!==S.day?`<div class="note">Nothing in this workflow is scheduled on this day. <button class="lnk" type="button" data-jump="${d}">Go to its last scheduled day, ${esc(nice(d))} →</button></div>`:""})():"";
+  const stats=`<div class="stats"><div class="stat big"><small>Workflow status</small><span class="pill p-${ov}">${LABEL[ov]}</span></div><div class="stat"><small>Chain start → end</small><b>${hm(t0)} → ${hm(t1)}</b></div><div class="stat"><small>Wall-clock time</small><b>${dur(t0,t1)}</b></div><div class="stat"><small>Items done</small><b>${all.filter(i=>i.status==="success").length} / ${all.length}</b></div><div class="stat"><small>Data as of (IST)</small><b>${asOf?hm(asOf)+" · "+esc(istStr(asOf).slice(8,10)+" "+nice(istStr(asOf)).split(" ")[2]):"–"}</b></div></div>`;
+  const cards=stages.map((s,i)=>`<div class="stage"><small>Stage ${i+1}${s.length>1?" · "+s.length+" in parallel":""}</small>`+s.map(it=>{const r=it.runs[it.runs.length-1],url=it.kind==="model"?`${PRISM}/models/${encodeURIComponent(it.id)}/overview`:`${PRISM}/jobs-v2/${encodeURIComponent(it.id)}`,sc=it.sch?it.sch.length?it.sch.map(m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")).join(", "):"not this day":"–";
+    return`<a class="card s-${it.status}" href="${url}" target="_blank" rel="noopener"><div class="ch"><span class="tag ${it.kind}">${it.kind==="model"?"Model":"Job"} ${esc(it.id)}</span>${it.active===false||it.active==="false"?'<span class="tag warn">inactive</span>':""}<span class="pill p-${it.status}">${LABEL[it.status]}</span></div><div class="cn" title="${esc(it.name)}">${esc(it.name)}</div><dl><dt>Scheduled</dt><dd>${esc(sc)}</dd><dt>Started</dt><dd>${r?hm(r.start,1):"–"}</dd><dt>Ended</dt><dd>${r?hm(r.end,1):"–"}</dd><dt>Run time</dt><dd><b>${r?dur(r.start,r.end):"–"}</b></dd><dt>Steps</dt><dd>${r?r.steps.filter(x=>x.status==="success").length+" / "+r.steps.length+" done":"–"}</dd></dl>${it.runs.length>1?`<div class="ro">+${it.runs.length-1} earlier run${it.runs.length>2?"s":""} this day</div>`:""}</a>`}).join("")+`</div>`).join('<div class="arrow">→</div>');
+  B.innerHTML=stats+lag+jump+`<section><h2>Lineage <span>click a card to open it in Prism</span></h2><div class="lineage">${cards}</div></section><section class="panel"><h2>Timeline <span>IST · hover a bar for details</span></h2>${gantt(stages)}</section>${fails(stages)}`;
+}
+function gantt(stages){
+  const now=Date.now(),lo=dayLo(S.day),tt=[];
+  for(const it of stages.flat()){for(const r of it.runs){tt.push(r.start,r.end||(r.status==="running"?now:r.first));for(const x of r.steps)tt.push(x.start,x.end||x.start)}for(const m of it.sch||[])tt.push(lo+m*60000)}
+  if(!tt.length)return`<p class="ro">No runs and no schedule to draw for this day.</p>`;
+  const H=3600000;let a=Math.floor((Math.min(...tt)+IST)/H)*H-IST,b=Math.ceil((Math.max(...tt)+IST)/H)*H-IST;if(b-a<2*H)b=a+2*H;
+  const pc=t=>Math.max(0,Math.min(100,(t-a)/(b-a)*100)).toFixed(3),span=(b-a)/H,step=span<=8?1:span<=16?2:span<=30?3:6;
+  let tk="",tl="";for(let t=a;t<=b;t+=step*H){tk+=`<div class="tk" style="left:${pc(t)}%"><span>${hm(t)}</span></div>`;tl+=`<div class="tk" style="left:${pc(t)}%"></div>`}
+  if(now>a&&now<b){tk+=`<div class="now" style="left:${pc(now)}%"><span>now</span></div>`;tl+=`<div class="now" style="left:${pc(now)}%"></div>`}
+  const bar=(s,e,cls,tip,lab)=>`<div class="bar ${cls}" style="left:${pc(s)}%;width:max(3px,${(pc(e)-pc(s)).toFixed(3)}%)" title="${esc(tip)}">${lab?`<em>${esc(lab)}</em>`:""}</div>`;
+  let rows="";
+  for(const it of stages.flat()){
+    const lab=`<span class="tag ${it.kind}">${esc(it.id)}</span><span>${esc(it.name)}</span>`,sm=(it.sch||[]).map(m=>`<div class="sch" style="left:${pc(lo+m*60000)}%" title="Scheduled ${hm(lo+m*60000)} IST"></div>`).join("");
+    if(!it.runs.length){rows+=`<div class="row it"><div class="lb">${lab}</div><div class="tr">${tl}${sm}<div class="empty">${LABEL[it.status]}</div></div><div class="wh"></div></div>`;continue}
+    it.runs.forEach((r,ri)=>{const end=r.end||(r.status==="running"?now:Math.max(...r.steps.map(x=>x.end||x.start)));
+      const wt=r.first-r.start>60000?bar(r.start,r.first,"wait",`Waited ${dur(r.start,r.first)} before the first step (upstream check or cluster start)`):"";
+      rows+=`<div class="row it"><div class="lb">${lab}${it.runs.length>1?`<span class="ro">run ${ri+1}</span>`:""}</div><div class="tr">${tl}${sm}${wt}${bar(r.first,end,"b-"+r.status,`${it.name}\n${LABEL[r.status]} · ${hm(r.start,1)} → ${hm(r.end,1)} (${dur(r.start,r.end)})\n${r.inst}`,dur(r.start,r.end))}</div><div class="wh">${hm(r.start)}–${hm(r.end)} · ${dur(r.start,r.end)}</div></div>`;
+      for(const x of r.steps){const xe=x.end||(x.status==="running"||x.status==="retrying"?now:x.start);
+        rows+=`<div class="row st"><div class="lb"><span>${esc(x.name)}</span>${x.tries>1?`<span class="tag warn">×${x.tries}</span>`:""}</div><div class="tr">${tl}${bar(x.start,xe,"b-"+x.status,`${x.name} (step ${x.id})\n${LABEL[x.status]} · ${hm(x.start,1)} → ${hm(x.end,1)} (${dur(x.start,x.end)})${x.tries>1?"\nattempts: "+x.tries:""}${x.dest&&x.dest!=="---"?"\n→ "+x.dest:""}`)}</div><div class="wh">${hm(x.start)}–${hm(x.end)} · ${dur(x.start,x.end)}</div></div>`}})}
+  return`<div class="gantt"><div class="gin"><div class="row head"><div></div><div class="tr"><div class="ticks" style="left:0;right:0">${tk}</div></div><div></div></div>${rows}</div></div><div class="legend"><span><i class="b-success"></i>Success</span><span><i class="b-failed"></i>Failed</span><span><i class="b-running"></i>Running or retrying</span><span><i class="wait"></i>Waiting before the first step</span><span><i style="border-left:2px dotted var(--warn);width:2px;border-radius:0"></i>Scheduled time</span></div>`;
+}
+function fails(stages){const o=[];for(const it of stages.flat())for(const r of it.runs)for(const x of r.steps)if(x.error&&(x.status!=="success"||x.tries>1))o.push(`<div class="panel err"><b>${esc(it.name)} → ${esc(x.name)}</b> <span class="pill p-${x.status}">${LABEL[x.status]}${x.tries>1?" after "+x.tries+" attempts":""}</span>${x.link?` · <a href="${esc(x.link)}" target="_blank" rel="noopener">Spark UI</a>`:""}<pre>${esc(x.error)}</pre></div>`);return o.length?`<section><h2>Failures and retries</h2><div style="display:grid;gap:8px">${o.join("")}</div></section>`:""}
+const render=()=>{renderRail();renderHead();renderBody()};
+
+/* ---------- loading ---------- */
+async function ensureMeta(w){
+  const stale=k=>!meta[k]||Date.now()-meta[k].at>DAY;let M=ids(w,"model").filter(i=>stale("model:"+i)),J=ids(w,"job").filter(i=>stale("job:"+i));
+  for(let y=new Date().getUTCFullYear();y>=2020&&(M.length||J.length);y--){
+    const rows=await sql(metaSQL(M,J,y),{staleTime:DAY,gcTime:DAY});
+    for(const r of rows)meta[r.kind+":"+r.id]={name:(r.name||"").trim(),schedule:r.schedule,active:r.is_active,at:Date.now()};
+    M=M.filter(i=>stale("model:"+i));J=[];}
+  for(const i of M)meta["model:"+i]={name:"",schedule:null,at:Date.now()};saveMeta();
+}
+async function load(force){
+  const w=S.wfs.find(x=>x.id===S.sel);if(!w)return render();const key=w.id+"|"+S.day,seq=++S.loadSeq;
+  if(!S.mcp){S.runs[key]={error:{code:"server_not_connected"}};return render()}
+  if(S.runs[key]&&!S.runs[key].error&&!force)return render();
+  S.runs[key]={loading:true};render();
+  const past=S.day<addDays(today(),-1),cache={staleTime:past?DAY:5*60000,gcTime:DAY,refresh:!!force};
+  try{const[rows]=await Promise.all([sql(runsSQL(w,S.day),cache),ensureMeta(w).catch(()=>{})]);
+    S.runs[key]={rows,sum:summarise(w,rows,S.day)};S.status[key]=overall(S.runs[key].sum.stages);
+  }catch(e){S.runs[key]={error:e}}
+  if(seq===S.loadSeq||key===S.sel+"|"+S.day)render();
+}
+function select(id){S.sel=id;try{history.replaceState(null,"","#wf-"+id)}catch(e){location.hash="wf-"+id}$("#rail").classList.remove("open");load(false)}
+function setDay(d){if(!d)return;S.day=d;load(false)}
+
+/* ---------- editor ---------- */
+const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48)||"workflow";
+function stageHTML(s,i){return`<div class="stg" data-i="${i}"><div class="sh"><span>Stage ${i+1}</span><button class="lnk" type="button" data-rmstage="${i}">Remove stage</button></div>`+s.items.map((it,j)=>`<div class="itm"><select aria-label="Type" data-f="kind" data-i="${i}" data-j="${j}"><option value="model"${it.kind==="model"?" selected":""}>Prism model</option><option value="job"${it.kind==="job"?" selected":""}>Custom job V2</option></select><input inputmode="numeric" aria-label="Id" placeholder="Id, e.g. 93775" value="${esc(it.id)}" data-f="id" data-i="${i}" data-j="${j}"><button class="x" type="button" aria-label="Remove item" data-rm="${i}.${j}">✕</button></div>`).join("")+`<button class="lnk" type="button" data-additem="${i}">+ Add a model or job to this stage</button></div>`}
+const drawStages=()=>{$("#stages").innerHTML=S.editing.stages.map(stageHTML).join("")};
+function openEditor(w){S.editing=w?JSON.parse(JSON.stringify({...w})):{id:null,name:"",pod:S.pod!=="All"?S.pod:"",description:"",stages:[{items:[{kind:"model",id:""}]}]};
+  $("#dlgT").textContent=w?"Edit workflow":"New workflow";$("#fName").value=S.editing.name;$("#fPod").value=S.editing.pod;$("#fDesc").value=S.editing.description||"";$("#fMsg").textContent="";$("#del").hidden=!w;$("#del").textContent="Delete";drawStages();$("#ovl").classList.add("on");$("#fName").focus()}
+const closeEditor=()=>{$("#ovl").classList.remove("on");S.editing=null};
+$("#stages").addEventListener("input",e=>{const t=e.target,f=t.dataset.f;if(!f)return;S.editing.stages[t.dataset.i].items[t.dataset.j][f]=t.value.trim()});
+$("#stages").addEventListener("click",e=>{const t=e.target.closest("button");if(!t)return;const E=S.editing.stages;
+  if(t.dataset.additem!=null)E[t.dataset.additem].items.push({kind:"model",id:""});
+  else if(t.dataset.rmstage!=null){E.splice(+t.dataset.rmstage,1);if(!E.length)E.push({items:[{kind:"model",id:""}]})}
+  else if(t.dataset.rm){const[i,j]=t.dataset.rm.split(".").map(Number);E[i].items.splice(j,1);if(!E[i].items.length)E.splice(i,1);if(!E.length)E.push({items:[{kind:"model",id:""}]})}else return;drawStages()});
+$("#addStage").onclick=()=>{S.editing.stages.push({items:[{kind:"model",id:""}]});drawStages()};
+$("#cancel").onclick=closeEditor;
+$("#ovl").addEventListener("click",e=>{if(e.target.id==="ovl")closeEditor()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.editing)closeEditor()});
+$("#form").addEventListener("submit",async e=>{e.preventDefault();const E=S.editing,msg=$("#fMsg");
+  const name=$("#fName").value.trim(),pod=$("#fPod").value.trim(),description=$("#fDesc").value.trim();
+  const stages=E.stages.map(s=>({items:s.items.filter(i=>i.id!=="")})).filter(s=>s.items.length);
+  if(!name||!pod)return msg.textContent="Give the workflow a name and a pod.";
+  if(!stages.length)return msg.textContent="Add at least one model or custom job.";
+  if(stages.some(s=>s.items.some(i=>!/^\d{1,9}$/.test(i.id))))return msg.textContent="Ids are numbers, as in the Prism URL (models/93775, jobs-v2/1540).";
+  if(!S.db)return msg.textContent="Saving isn't available in this view.";
+  let id=E.id;if(!id){id=slug(name);let n=2;while(S.wfs.some(w=>w.id===id))id=slug(name)+"-"+n++}
+  const doc={name,pod,description,stages:stages.map(s=>({items:s.items.map(i=>({kind:i.kind,id:i.id}))})),updatedAt:new Date().toISOString(),updatedBy:S.me||null,createdBy:E.createdBy||S.me||null};
+  $("#save").disabled=true;msg.textContent="";
+  try{await S.db.doc("workflows/"+id).set(doc);closeEditor();S.sel=id;select(id)}
+  catch(err){msg.textContent=err&&err.code==="invalid_argument"?"You can view workflows but not change them on this page.":"Couldn't save ("+(err&&err.code||"error")+"). Try again."}
+  finally{$("#save").disabled=false}});
+$("#del").onclick=async()=>{const b=$("#del");if(b.textContent==="Delete"){b.textContent="Confirm delete";return}
+  try{await S.db.doc("workflows/"+S.editing.id).delete();if(S.sel===S.editing.id)S.sel=null;closeEditor()}catch(err){$("#fMsg").textContent="Couldn't delete ("+(err&&err.code||"error")+")."}};
+
+/* ---------- events ---------- */
+$("#list").addEventListener("click",e=>{const b=e.target.closest(".wf");if(b)select(b.dataset.id)});
+$("#pods").addEventListener("click",e=>{const b=e.target.closest(".pod");if(b){S.pod=b.dataset.pod;renderRail()}});
+$("#q").addEventListener("input",e=>{S.q=e.target.value;renderRail()});
+$("#menu").onclick=()=>$("#rail").classList.toggle("open");
+$("#prev").onclick=()=>setDay(addDays(S.day,-1));
+$("#next").onclick=()=>setDay(addDays(S.day,1));
+$("#day").addEventListener("change",e=>setDay(e.target.value));
+document.querySelector(".chips").addEventListener("click",e=>{const d=e.target.dataset.d;if(!d)return;const t=today();setDay(d==="today"?t:d==="yday"?addDays(t,-1):t.slice(0,8)+"01")});
+$("#refresh").onclick=()=>load(true);
+$("#edit").onclick=()=>openEditor(S.wfs.find(w=>w.id===S.sel));
+$("#newWf").onclick=()=>{if(!S.canWrite){$("#body").insertAdjacentHTML("afterbegin",`<div class="note">You can view workflows here but not create them. Ask the page's owner for Contributor access.</div>`);return}openEditor(null)};
+$("#body").addEventListener("click",e=>{const j=e.target.closest("[data-jump]");if(j)setDay(j.dataset.jump)});
+
+/* ---------- boot ---------- */
+S.day=today();render();
+(async()=>{
+  const C=window.claude;if(!C||!C.use){$("#sub").textContent="";$("#body").innerHTML=`<div class="note warnn">Open this page on claude.ai to load workflows and runs.</div>`;return}
+  const[db,mcp,user]=await Promise.all([C.use("db"),C.use("mcp"),C.use("user")].map(p=>Promise.resolve(p).catch(()=>null)));
+  S.db=db;S.mcp=mcp;
+  if(user){try{S.me=await user.id()}catch(e){}try{const c=await user.can("data.write");if(c===false)S.canWrite=false}catch(e){}}
+  $("#newWf").hidden=!S.canWrite;
+  if(!db){$("#sub").textContent="";$("#body").innerHTML=`<div class="note warnn">Saved workflows can't be reached in this view. Open the page on claude.ai while signed in.</div>`;return}
+  const timer=setTimeout(()=>{if(!S.wfs.length)$("#sub").textContent="Workflows are taking a while to load…"},10000);
+  db.collection("workflows").onSnapshot(snap=>{clearTimeout(timer);
+    S.wfs=snap.docs.map(d=>{const x=d.data()||{};return{id:d.id,name:String(x.name||d.id),pod:String(x.pod||"Unassigned"),description:String(x.description||""),createdBy:x.createdBy||null,stages:Array.isArray(x.stages)?x.stages.map(s=>({items:(Array.isArray(s.items)?s.items:[]).map(i=>({kind:i.kind==="job"?"job":"model",id:String(i.id||"").replace(/\D/g,"")})).filter(i=>i.id)})).filter(s=>s.items.length):[]}}).filter(w=>w.stages.length);
+    const sig={};for(const w of S.wfs)sig[w.id]=chain(w);for(const k of Object.keys(S.runs)){const id=k.split("|")[0];if(sig[id]!==S.sigs[id])delete S.runs[k]}S.sigs=sig;
+    const h=(location.hash||"").replace(/^#wf-/,"");if(!S.sel||!S.wfs.some(w=>w.id===S.sel))S.sel=S.wfs.some(w=>w.id===h)?h:(S.wfs[0]&&S.wfs[0].id)||null;
+    if(S.sel)load(false);else render();
+  },err=>{clearTimeout(timer);$("#body").innerHTML=`<div class="note warnn">Couldn't load saved workflows (${esc(err&&err.code)}).</div>`});
+})();
+}
+</script>
+</body>
+</html>
